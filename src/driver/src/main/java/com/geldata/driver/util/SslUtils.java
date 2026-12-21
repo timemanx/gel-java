@@ -7,6 +7,7 @@ import com.geldata.driver.GelConnection;
 import com.geldata.driver.TLSSecurityMode;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
@@ -48,6 +49,23 @@ public class SslUtils {
         }
         else {
             return builder.trustManager(getTrustManagerFactory(connection));
+        }
+    }
+
+    /**
+     * Explicitly configures TLS endpoint identification so Netty 4.1 and 4.2 behave consistently:
+     * sets {@code ""} (not {@code null}, because {@code SSLEngineImpl.setSSLParameters} ignores
+     * {@code null} and keeps the existing value) to clear hostname/IP SAN checks for
+     * {@link TLSSecurityMode#INSECURE} and {@link TLSSecurityMode#NO_HOSTNAME_VERIFICATION}, and
+     * enforces {@code "HTTPS"} for {@link TLSSecurityMode#STRICT} (and
+     * {@link TLSSecurityMode#DEFAULT}, normalized to {@code STRICT}).
+     */
+    public static void applyEndpointIdentification(@NotNull GelConnection connection, @NotNull SSLParameters params) {
+        TLSSecurityMode mode = connection.getTLSSecurity();
+        if (mode == TLSSecurityMode.INSECURE || mode == TLSSecurityMode.NO_HOSTNAME_VERIFICATION) {
+            params.setEndpointIdentificationAlgorithm("");
+        } else {
+            params.setEndpointIdentificationAlgorithm("HTTPS");
         }
     }
 

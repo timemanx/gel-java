@@ -94,23 +94,17 @@ public class GelTcpClient extends GelBinaryClient implements TransactableClient 
 
                             @Override
                             public SSLEngine newEngine(ByteBufAllocator byteBufAllocator) {
-                                SSLEngine engine = innerContext.newEngine(byteBufAllocator);
-                                SSLParameters params = engine.getSSLParameters();
-                                if (getConnectionArguments().getTLSServerName() != null) {
-                                    params.setServerNames(new ArrayList<>() {{
-                                        add(new SNIHostName(
-                                            getConnectionArguments().getTLSServerName()
-                                        ));
-                                    }});
-                                }
-                                engine.setSSLParameters(params);
-                                return engine;
+                                return configureEngine(innerContext.newEngine(byteBufAllocator));
                             }
-                            
+
                             @Override
                             public SSLEngine newEngine(ByteBufAllocator byteBufAllocator, String s, int i) {
-                                SSLEngine engine = innerContext.newEngine(byteBufAllocator, s, i);
+                                return configureEngine(innerContext.newEngine(byteBufAllocator, s, i));
+                            }
+
+                            private SSLEngine configureEngine(SSLEngine engine) {
                                 SSLParameters params = engine.getSSLParameters();
+                                SslUtils.applyEndpointIdentification(getConnectionArguments(), params);
                                 if (getConnectionArguments().getTLSServerName() != null) {
                                     params.setServerNames(new ArrayList<>() {{
                                         add(new SNIHostName(
