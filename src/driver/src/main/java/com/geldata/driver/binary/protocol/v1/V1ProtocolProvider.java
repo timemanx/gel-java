@@ -265,7 +265,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
         }
     }
 
-    public static class ProtocolState {
+    public static class ProtocolState implements AutoCloseable {
         public int attempts;
         public ByteBuf stateBuffer;
 
@@ -279,6 +279,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
         public boolean isComplete;
 
         public List<ByteBuf> data;
+        private boolean isClosed;
 
         public ProtocolState(QueryParameters args, ByteBuf stateBuffer) {
             this.stateBuffer = stateBuffer;
@@ -289,6 +290,20 @@ public class V1ProtocolProvider implements ProtocolProvider {
         public ProtocolState(QueryParameters args, ByteBuf stateBuffer, List<ByteBuf> data) {
             this(args, stateBuffer);
             this.data = data;
+        }
+
+        @Override
+        public void close() {
+            if (isClosed) {
+                return;
+            }
+
+            isClosed = true;
+
+            if (stateBuffer != null) {
+                stateBuffer.release();
+                stateBuffer = null;
+            }
         }
     }
 
@@ -319,19 +334,27 @@ public class V1ProtocolProvider implements ProtocolProvider {
         var cachedCodecs = CodecBuilder.getCachedCodecs(this, cacheKey);
 
         if(cachedCodecs == null) {
-            ProtocolState parseState = new ProtocolState(queryParameters, stateBuffer);
+            return composeWith(
+                    new ProtocolState(queryParameters, stateBuffer),
+                    parseState -> runWithAttempts(
+                            queryParameters,
+                            a -> parse0(a, parseState),
+                            ignored -> parseState.isComplete,
+                            () -> parseState.attempts++
+                    ).thenApply(v -> {
+                        var parseStateBuffer = parseState.stateBuffer;
+                        parseState.stateBuffer = null;
 
-            return runWithAttempts(
-                    queryParameters,
-                    a -> parse0(a, parseState),
-                    ignored -> parseState.isComplete,
-                    () -> parseState.attempts++
-            ).thenApply(v ->
-                new ParseResult(
-                        parseState.codecs.inputCodec, parseState.codecs.outputCodec, parseState.codecs.inputCodecId,
-                        parseState.codecs.outputCodecId, parseState.stateBuffer, parseState.capabilities,
-                        parseState.cardinality
-                )
+                        return new ParseResult(
+                                parseState.codecs.inputCodec,
+                                parseState.codecs.outputCodec,
+                                parseState.codecs.inputCodecId,
+                                parseState.codecs.outputCodecId,
+                                parseStateBuffer,
+                                parseState.capabilities,
+                                parseState.cardinality
+                        );
+                    })
             );
         }
 
@@ -350,7 +373,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
 
     private CompletionStage<Void> parse0(@NotNull QueryParameters args, ProtocolState state) {
         if(state.attempts > MAX_PARSE_ATTEMPTS) {
-            logger.debug("Parse attempts exceeded {}", MAX_PARSE_ATTEMPTS);
+            logger.trace("Parse attempts exceeded {}", MAX_PARSE_ATTEMPTS);
             return CompletableFuture.failedFuture(
                     new GelException("Failed to parse query after " + state.attempts + " attempts")
             );
@@ -360,7 +383,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
         var parseCapabilities = state.capabilities;
         var stateBuffer = state.stateBuffer;
 
-        logger.debug("Starting to parse... attempt {}/{}", state.attempts + 1, MAX_PARSE_ATTEMPTS);
+        logger.trace("Starting to parse... attempt {}/{}", state.attempts + 1, MAX_PARSE_ATTEMPTS);
 
         return client.getDuplexer().duplexAndSync(new Parse(
                 parseCapabilities,
@@ -376,16 +399,16 @@ public class V1ProtocolProvider implements ProtocolProvider {
             switch (result.packet.getMessageType()) {
                 case ERROR_RESPONSE:
                     var err = result.packet.as(ErrorResponse.class);
-                    logger.debug("handling error: {}", err.errorCode);
+                    logger.trace("handling error: {}", err.errorCode);
                     handleCommandError(args, state, result, err);
                     return CompletableFuture.completedFuture(null);
                 case COMMAND_DATA_DESCRIPTION:
                     var commandDescriptor = result.packet.as(CommandDataDescription.class);
 
-                    logger.debug("parsing command data description");
+                    logger.trace("parsing command data description");
 
                     if(!Objects.equals(args.capabilities, commandDescriptor.capabilities)) {
-                        logger.debug(
+                        logger.trace(
                                 "actual capabilities differ from the provided ones: provided: {}. actual: {}",
                                 args.capabilities,
                                 commandDescriptor.capabilities
@@ -395,7 +418,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
                     }
 
                     if(args.cardinality != commandDescriptor.cardinality) {
-                        logger.debug(
+                        logger.trace(
                                 "actual cardinality differs from the provided one: provided: {}. actual: {}",
                                 args.cardinality,
                                 commandDescriptor.cardinality
@@ -419,7 +442,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
                             )
                     );
 
-                    logger.debug(
+                    logger.trace(
                             "updating codec query cache key {} with I:{} O:{}",
                             args.getCacheKey(),
                             commandDescriptor.inputTypeDescriptorId,
@@ -449,20 +472,25 @@ public class V1ProtocolProvider implements ProtocolProvider {
 
     @Override
     public CompletionStage<ExecuteResult> executeQuery(QueryParameters queryParameters, ParseResult parseResult) {
-        var data = new ArrayList<ByteBuf>();
-        var state = new ProtocolState(queryParameters, parseResult.stateData, data);
+        return composeWith(parseResult, activeParseResult -> {
+            var data = new ArrayList<ByteBuf>();
+            var state = new ProtocolState(queryParameters, null, data);
 
-        return runWithAttempts(
-                queryParameters,
-                p -> execute0(p, parseResult, state),
-                p -> state.isComplete,
-                () -> state.attempts++
-        ).thenApply(v ->
-                new ExecuteResult(
-                        parseResult.outCodec,
-                        data
-                )
-        );
+            return composeWith(
+                    state,
+                    activeState -> runWithAttempts(
+                            queryParameters,
+                            p -> execute0(p, activeParseResult, activeState),
+                            p -> activeState.isComplete,
+                            () -> activeState.attempts++
+                    ).thenApply(v ->
+                            new ExecuteResult(
+                                    activeParseResult.outCodec,
+                                    data
+                            )
+                    )
+            );
+        });
     }
 
     private CompletionStage<Void> execute0(QueryParameters queryParameters, ParseResult parseResult, ProtocolState state) {
@@ -550,10 +578,10 @@ public class V1ProtocolProvider implements ProtocolProvider {
     }
 
     private void handleCommandError(@NotNull QueryParameters queryParameters, @NotNull V1ProtocolProvider.ProtocolState args, Duplexer.@NotNull DuplexResult result, @NotNull ErrorResponse err) {
-        logger.debug("Processing command phase error {}", err.errorCode);
+        logger.trace("Processing command phase error {}", err.errorCode);
 
         if(err.errorCode == ErrorCode.STATE_MISMATCH_ERROR) {
-            logger.debug("Has updated state?: {}", args.stateUpdated);
+            logger.trace("Has updated state?: {}", args.stateUpdated);
             // should have new state
             if(!args.stateUpdated) {
                 result.finishExceptionally(
@@ -665,7 +693,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
 
     @Override
     public CompletionStage<Void> processMessage(Receivable packet) {
-        logger.debug("Processing packet {}", packet.getMessageType());
+        logger.trace("Processing packet {}", packet.getMessageType());
 
         try {
             switch (packet.getMessageType()) {
@@ -756,7 +784,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
                             logger.info(formatted);
                             break;
                         case DEBUG:
-                            logger.debug(formatted);
+                            logger.trace(formatted);
                             break;
                         case WARNING:
                             logger.warn(formatted);
@@ -769,11 +797,11 @@ public class V1ProtocolProvider implements ProtocolProvider {
             }
         }
         catch (Exception x) {
-            logger.debug("Processing failed", x);
+            logger.trace("Processing failed", x);
             return CompletableFuture.failedFuture(x);
         }
 
-        logger.debug("Processing pass-through to completed result");
+        logger.trace("Processing pass-through to completed result");
 
         return CompletableFuture.completedFuture(null);
     }
@@ -847,13 +875,13 @@ public class V1ProtocolProvider implements ProtocolProvider {
                             buffer,
                             method
                     ), (state) -> {
-                        logger.debug("Authentication duplex: M:{}", state.packet.getMessageType());
+                        logger.trace("Authentication duplex: M:{}", state.packet.getMessageType());
                         try {
                             switch (state.packet.getMessageType()) {
                                 case AUTHENTICATION:
                                     var auth = (AuthenticationStatus)state.packet;
 
-                                    logger.debug("Processing auth part: {}", auth.authStatus);
+                                    logger.trace("Processing auth part: {}", auth.authStatus);
 
                                     switch (auth.authStatus) {
                                         case AUTHENTICATION_SASL_CONTINUE:
@@ -881,7 +909,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
                                             }
                                             break;
                                         case AUTHENTICATION_OK:
-                                            logger.debug("Completing auth duplex");
+                                            logger.trace("Completing auth duplex");
                                             state.finishDuplexing();
                                             break;
                                         default:
@@ -908,6 +936,7 @@ public class V1ProtocolProvider implements ProtocolProvider {
                         } // TODO: should reconnect & should retry exceptions
                         catch (Exception err) {
                             this.phase = ProtocolPhase.ERRORED;
+                            client.cancelReadyState(err);
                             state.finishExceptionally(err);
                             return CompletableFuture.failedFuture(err);
                         }

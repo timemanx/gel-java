@@ -57,17 +57,17 @@ public class PacketSerializer {
                 if(contracts.containsKey(ctx.channel())){
                     var contract = contracts.get(ctx.channel());
 
-                    logger.debug("Attempting to complete contract {}", contract);
+                    logger.trace("Attempting to complete contract {}", contract);
 
                     if (contract.tryComplete(msg)) {
-                        logger.debug("Contract completed of type {} with size {}", contract.messageType, contract.length);
+                        logger.trace("Contract completed of type {} with size {}", contract.messageType, contract.length);
 
                         out.add(contract.getPacket());
                         contracts.remove(ctx.channel());
                         fromContract = true;
                         msg = contract.data;
                     } else {
-                        logger.debug("Contract pending [{}]: {}/{}", contract.messageType, contract.getSize(), contract.length);
+                        logger.trace("Contract pending [{}]: {}/{}", contract.messageType, contract.getSize(), contract.length);
                         return;
                     }
                 }
@@ -85,7 +85,7 @@ public class PacketSerializer {
                             throw new GelException("Failed to read message type: malformed data");
                         }
 
-                        logger.debug("S->C: T:{}", type);
+                        logger.trace("S->C: T:{}", type);
                         out.add(packet);
                         continue;
                     }
@@ -187,7 +187,7 @@ public class PacketSerializer {
 
                     data.readerIndex(0);
 
-                    logger.debug("C->S: T:{} D:{}", msg.type, HexUtils.bufferToHexString(data));
+                    logger.trace("C->S: T:{} D:{}", msg.type, HexUtils.bufferToHexString(data));
 
                     out.add(data);
                 } catch (Throwable x) {

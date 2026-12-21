@@ -99,7 +99,7 @@ public final class CodecBuilder {
     public static @NotNull Codec<?> buildCodec(GelBinaryClient client, @NotNull UUID id, @NotNull PacketReader reader) throws GelException {
         try {
             if(id.equals(NULL_CODEC_ID)) {
-                logger.debug("Returning null codec");
+                logger.trace("Returning null codec");
                 return getOrCreateCodec(client.getProtocolProvider(), id, NullCodec::new);
             }
 
@@ -117,7 +117,7 @@ public final class CodecBuilder {
                 descriptors.add(descriptor);
             }
 
-            logger.debug("Read {} descriptors, totaling {} bytes", descriptors.size(), reader.position());
+            logger.trace("Read {} descriptors, totaling {} bytes", descriptors.size(), reader.position());
 
             var codecs = new ArrayList<Codec<?>>();
 
@@ -127,7 +127,7 @@ public final class CodecBuilder {
                 Codec<?> codec = providerCache.cache.get(descriptor.getId());;
 
                 if(codec != null) {
-                    logger.debug("Using cached codec {} from ID: {}", codec, descriptor.getId());
+                    logger.trace("Using cached codec {} from ID: {}", codec, descriptor.getId());
                     codecs.add(i, codec);
                     continue;
                 }
@@ -135,12 +135,12 @@ public final class CodecBuilder {
                 codec = getCachedOrScalarCodec(client.getProtocolProvider(), descriptor.getId());
 
                 if(codec != null) {
-                    logger.debug("Using cached codec {} from ID: {}", codec, descriptor.getId());
+                    logger.trace("Using cached codec {} from ID: {}", codec, descriptor.getId());
                     codecs.add(i, codec);
                     continue;
                 }
 
-                logger.debug("Calling protocol provider for codec construction, descriptor type: {}", descriptor.type);
+                logger.trace("Calling protocol provider for codec construction, descriptor type: {}", descriptor.type);
 
                 codec = client.getProtocolProvider().buildCodec(
                         descriptor,
@@ -148,11 +148,11 @@ public final class CodecBuilder {
                         descriptors::get
                 );
 
-                logger.debug("Protocol provider returned {}", codec == null ? "null" : codec);
+                logger.trace("Protocol provider returned {}", codec == null ? "null" : codec);
 
                 codecs.add(i, codec);
 
-                logger.debug("Codec {} added: {}, ID: {}", i, codec, descriptor.getId());
+                logger.trace("Codec {} added: {}, ID: {}", i, codec, descriptor.getId());
             }
 
             Codec<?> finalCodec = null;
@@ -241,8 +241,8 @@ public final class CodecBuilder {
             @Nullable CodecMetadata metadata,
             @NotNull BiFunction<UUID, @Nullable CodecMetadata, Codec<T>> constructor
     ) {
-        if(logger.isDebugEnabled()) {
-            logger.debug(
+        if(logger.isTraceEnabled()) {
+            logger.trace(
                     "cache requested id: {}. exists?: {}, metadata: {}",
                     id,
                     codecCaches

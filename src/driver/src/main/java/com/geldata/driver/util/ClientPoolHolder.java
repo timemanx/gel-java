@@ -63,16 +63,16 @@ public final class ClientPoolHolder {
     }
 
     private void completeContract(PoolContract contract) {
-        logger.debug("Completing contract {}...", contract);
+        logger.trace("Completing contract {}...", contract);
 
         if(queue.isEmpty()) {
-            logger.debug("Empty contract queue, incrementing count");
+            logger.trace("Empty contract queue, incrementing count");
             count.incrementAndGet();
             return;
         }
 
 
-        logger.debug("Polling queue and completing...");
+        logger.trace("Polling queue and completing...");
         Objects.requireNonNull(queue.poll()).complete(null);
     }
 

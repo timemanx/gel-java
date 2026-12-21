@@ -160,7 +160,7 @@ public class GelTcpClient extends GelBinaryClient implements TransactableClient 
         final var connection = getConnectionArguments();
 
         try {
-            logger.debug("Opening connection from bootstrap");
+            logger.trace("Opening connection from bootstrap");
             return exceptionallyCompose(
                     ChannelCompletableFuture.completeFrom(
                         bootstrap.connect(
@@ -168,7 +168,7 @@ public class GelTcpClient extends GelBinaryClient implements TransactableClient 
                             connection.getPort()
                         )
                     ),  e -> {
-                        logger.debug("Connection failed", e);
+                        logger.trace("Connection failed", e);
 
                         if(e instanceof CompletionException && e.getCause() instanceof ConnectException) {
                             return CompletableFuture.failedFuture(new ConnectionFailedTemporarilyException(e));

@@ -126,7 +126,7 @@ public abstract class BaseGelClient implements StatefulClient, GelQueryable, Aut
 
     public CompletionStage<Void> reconnect() {
         return disconnect().thenCompose((v) -> {
-            logger.debug("Executing connection attempt from reconnect");
+            logger.trace("Executing connection attempt from reconnect");
             return connect();
         });
     }

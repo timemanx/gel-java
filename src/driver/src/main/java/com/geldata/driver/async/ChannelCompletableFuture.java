@@ -17,22 +17,22 @@ public class ChannelCompletableFuture extends CompletableFuture<Void> {
 
     public static @NotNull ChannelCompletableFuture completeFrom(@NotNull Future<?> future) {
         var completableFuture = new ChannelCompletableFuture();
-        logger.debug("Registering {}", future.hashCode());
+        logger.trace("Registering {}", future.hashCode());
 
         future.addListener((v) -> {
             if(v.cause() != null) {
-                logger.debug("Failing from {}", future.hashCode());
+                logger.trace("Failing from {}", future.hashCode());
                 completableFuture.completeExceptionally(v.cause());
                 return;
             }
 
             if(v.isCancelled()) {
-                logger.debug("Cancelling from {}", future.hashCode());
+                logger.trace("Cancelling from {}", future.hashCode());
                 completableFuture.cancel(true);
                 return;
             }
 
-            logger.debug("Completing from {}", future.hashCode());
+            logger.trace("Completing from {}", future.hashCode());
 
             completableFuture.complete(null);
         });

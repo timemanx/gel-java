@@ -30,6 +30,7 @@ public class Execute extends Sendable {
     private final UUID inputTypeDescriptorId;
     private final UUID outputTypeDescriptorId;
     private final ByteBuf parameterData;
+    private boolean isClosed;
 
     public Execute(
             EnumSet<Capabilities> capabilities,
@@ -52,7 +53,7 @@ public class Execute extends Sendable {
         this.cardinality = cardinality;
         this.query = query;
         this.stateTypeDescriptorId = stateTypeDescriptorId;
-        this.stateData = stateData;
+        this.stateData = stateData == null ? null : stateData.retain();
         this.inputTypeDescriptorId = inputTypeDescriptorId;
         this.outputTypeDescriptorId = outputTypeDescriptorId;
         this.parameterData = parameterData;
@@ -99,5 +100,22 @@ public class Execute extends Sendable {
         writer.write(outputTypeDescriptorId);
 
         writer.writeArray(parameterData);
+    }
+
+    @Override
+    public void close() {
+        if (isClosed) {
+            return;
+        }
+
+        isClosed = true;
+
+        if (stateData != null) {
+            stateData.release();
+        }
+
+        if (parameterData != null) {
+            parameterData.release();
+        }
     }
 }

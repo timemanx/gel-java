@@ -13,6 +13,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
+
+import static com.geldata.driver.util.ComposableUtil.composeWith;
 
 public abstract class Duplexer {
     public abstract ProtocolProvider getProtocolProvider();
@@ -50,6 +53,14 @@ public abstract class Duplexer {
         return send(packet).thenCompose(v -> readNext());
     }
 
+    protected final CompletionStage<Void> closeAfterSend(
+            @NotNull Supplier<? extends CompletionStage<Void>> sendAction,
+            @NotNull Sendable packet,
+            @Nullable Sendable... packets
+    ) {
+        return composeWith(new SendableGroup(packet, packets), ignored -> sendAction.get());
+    }
+
     @FunctionalInterface
     public interface DuplexCallback {
         CompletionStage<Void> process(DuplexResult result)
@@ -81,5 +92,48 @@ public abstract class Duplexer {
             promise.completeExceptionally(exceptionFactory.apply(p1, p2));
         }
 
+    }
+
+    private static final class SendableGroup implements AutoCloseable {
+        private final Sendable packet;
+        private final @Nullable Sendable[] packets;
+
+        private SendableGroup(@NotNull Sendable packet, @Nullable Sendable... packets) {
+            this.packet = packet;
+            this.packets = packets;
+        }
+
+        @Override
+        public void close() throws Exception {
+            Exception firstError = close(packet, null);
+
+            if (packets != null) {
+                for (var additionalPacket : packets) {
+                    firstError = close(additionalPacket, firstError);
+                }
+            }
+
+            if (firstError != null) {
+                throw firstError;
+            }
+        }
+
+        private static @Nullable Exception close(@Nullable Sendable sendable, @Nullable Exception firstError) {
+            if (sendable == null) {
+                return firstError;
+            }
+
+            try {
+                sendable.close();
+            } catch (Exception error) {
+                if (firstError == null) {
+                    return error;
+                }
+
+                firstError.addSuppressed(error);
+            }
+
+            return firstError;
+        }
     }
 }

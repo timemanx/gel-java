@@ -11,7 +11,7 @@ import static com.geldata.driver.util.BinaryProtocolUtils.INT_SIZE;
 
 import javax.naming.OperationNotSupportedException;
 
-public abstract class Sendable implements SerializableData {
+public abstract class Sendable implements SerializableData, AutoCloseable {
     public final ClientMessageType type;
 
     public Sendable(ClientMessageType type) {
@@ -34,4 +34,7 @@ public abstract class Sendable implements SerializableData {
 
     protected abstract int getDataSize();
 
+    @Override
+    public void close() {
+    }
 }

@@ -9,7 +9,7 @@ import com.geldata.driver.Capabilities;
 import com.geldata.driver.binary.codecs.Codec;
 import com.geldata.driver.binary.protocol.common.Cardinality;
 
-public final class ParseResult {
+public final class ParseResult implements AutoCloseable {
     public final Codec<?> inCodec;
     public final Codec<?> outCodec;
 
@@ -19,6 +19,7 @@ public final class ParseResult {
 
     public final EnumSet<Capabilities> capabilities;
     public final Cardinality cardinality;
+    private boolean isClosed;
 
 
     public ParseResult(
@@ -32,5 +33,18 @@ public final class ParseResult {
         this.stateData = stateData;
         this.capabilities = capabilities;
         this.cardinality = cardinality;
+    }
+
+    @Override
+    public void close() {
+        if (isClosed) {
+            return;
+        }
+
+        isClosed = true;
+
+        if (stateData != null) {
+            stateData.release();
+        }
     }
 }

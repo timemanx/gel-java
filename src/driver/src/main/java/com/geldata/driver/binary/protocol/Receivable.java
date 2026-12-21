@@ -22,6 +22,6 @@ public interface Receivable extends AutoCloseable {
 
     @Override
     default void close() throws Exception {
-        logger.debug("Closed {}:{}", this.hashCode(), getMessageType());
+        logger.trace("Closed {}:{}", this.hashCode(), getMessageType());
     }
 }

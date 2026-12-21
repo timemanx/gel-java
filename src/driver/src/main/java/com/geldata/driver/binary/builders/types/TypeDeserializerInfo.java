@@ -21,6 +21,7 @@ import com.geldata.driver.util.TypeUtils;
 
 import java.lang.reflect.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -43,11 +44,11 @@ public class TypeDeserializerInfo<T> {
     private final @NotNull Map<String, TypeDeserializerInfo<? extends T>> children;
 
     public TypeDeserializerInfo(@NotNull Class<T> type) {
-        this.constructorNamingMap = new HashMap<>();
-        this.fieldNamingMap = new HashMap<>();
+        this.constructorNamingMap = new ConcurrentHashMap<>();
+        this.fieldNamingMap = new ConcurrentHashMap<>();
         this.type = type;
         this.gelTypeAnno = type.getAnnotation(GelType.class);
-        this.children = new HashMap<>();
+        this.children = new ConcurrentHashMap<>();
 
         try {
             this.factory = createFactory();
@@ -61,9 +62,9 @@ public class TypeDeserializerInfo<T> {
         this.type = cls;
         this.factory = factory;
         this.gelTypeAnno = type.getAnnotation(GelType.class);
-        this.constructorNamingMap = new HashMap<>();
-        this.fieldNamingMap = new HashMap<>();
-        this.children = new HashMap<>();
+        this.constructorNamingMap = new ConcurrentHashMap<>();
+        this.fieldNamingMap = new ConcurrentHashMap<>();
+        this.children = new ConcurrentHashMap<>();
     }
 
     private synchronized @NotNull Reflections getReflection() {

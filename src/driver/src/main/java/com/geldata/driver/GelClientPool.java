@@ -382,7 +382,7 @@ public final class GelClientPool implements StatefulClient, GelQueryable, AutoCl
         var cachedClient = clients.poll();
 
         if(cachedClient != null) {
-            logger.debug(
+            logger.trace(
                     "returning cached client, cached client count: {}; age {}",
                     this.clientCount.decrementAndGet(),
                     cachedClient.age()
@@ -441,10 +441,10 @@ public final class GelClientPool implements StatefulClient, GelQueryable, AutoCl
         this.clients.add(new PooledClient(client));
         var count = this.clientCount.incrementAndGet();
 
-        logger.debug("client {} returned to pool, client count: {}", client, count);
+        logger.trace("client {} returned to pool, client count: {}", client, count);
 
         if(count > this.clientAvailability) {
-            logger.debug("Cleaning up pool... {}/{} availability reached", count, this.clientAvailability);
+            logger.trace("Cleaning up pool... {}/{} availability reached", count, this.clientAvailability);
             cleanupPool();
         }
     }
@@ -470,7 +470,7 @@ public final class GelClientPool implements StatefulClient, GelQueryable, AutoCl
                     contract.register(client, this::acceptClient);
                     client.onReady(this::onClientReady);
                     this.liveClients.add(client);
-                    logger.debug("client instance created: {}", client);
+                    logger.trace("client instance created: {}", client);
                     return client;
                 })
                 .thenApply(client -> client.withSession(this.session));

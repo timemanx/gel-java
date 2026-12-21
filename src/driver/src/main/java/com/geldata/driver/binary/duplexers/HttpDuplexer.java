@@ -74,30 +74,30 @@ public class HttpDuplexer extends Duplexer {
         return acquireLock("READ")
                 .thenCompose((v) -> readNext0())
                 .whenCompleteAsync((v,e) -> {
-                    logger.debug("[READ]: Releasing lock");
+                    logger.trace("[READ]: Releasing lock");
                     lock.release();
                 }, lockExecutor);
     }
 
     private CompletionStage<Receivable> readNext0() {
-        logger.debug("Preforming read, is authed?: {}", isConnected());
+        logger.trace("Preforming read, is authed?: {}", isConnected());
         if(!isConnected()) {
             return CompletableFuture.failedFuture(
                     new GelException("Cannot perform read without authorization")
             );
         }
 
-        logger.debug("Packet queue empty?: {}", packetQueue.isEmpty());
+        logger.trace("Packet queue empty?: {}", packetQueue.isEmpty());
         if(packetQueue.isEmpty()) {
             var promise = new CompletableFuture<Receivable>();
-            logger.debug("Enqueueing read promise {}...", promise.hashCode());
+            logger.trace("Enqueueing read promise {}...", promise.hashCode());
             readPromises.offer(promise);
             promise.whenComplete((v,e) -> {
-                logger.debug("Read promise {} complete", promise.hashCode());
+                logger.trace("Read promise {} complete", promise.hashCode());
             });
             return promise;
         } else {
-            logger.debug("Completing from polled packet");
+            logger.trace("Completing from polled packet");
             return CompletableFuture.completedFuture(packetQueue.poll());
         }
     }
@@ -105,9 +105,9 @@ public class HttpDuplexer extends Duplexer {
     @Override
     public CompletionStage<Void> send(Sendable packet, @Nullable Sendable... packets) {
         return acquireLock("WRITE")
-                .thenCompose((v) -> send0(packet, packets))
+                .thenCompose((v) -> closeAfterSend(() -> send0(packet, packets), packet, packets))
                 .whenCompleteAsync((v,e) -> {
-                    logger.debug("[WRITE]: Releasing lock");
+                    logger.trace("[WRITE]: Releasing lock");
                     lock.release();
                 }, lockExecutor);
     }
@@ -116,10 +116,10 @@ public class HttpDuplexer extends Duplexer {
         return verifyAuthenticated()
                 .thenApply((v) -> {
                     try {
-                        logger.debug("Creating buffer stream");
+                        logger.trace("Creating buffer stream");
                         return new ByteBufInputStream(PacketSerializer.serialize(packet, packets), true);
                     } catch (OperationNotSupportedException e) {
-                        logger.debug("Failed to create buffer stream", e);
+                        logger.trace("Failed to create buffer stream", e);
                         throw new CompletionException(e);
                     }
                 })
@@ -133,12 +133,12 @@ public class HttpDuplexer extends Duplexer {
                             .build()
                 )
                 .thenCompose((request) -> {
-                    logger.debug("Sending execution request...");
+                    logger.trace("Sending execution request...");
                     return client.httpClient.sendAsync(request, bodyHandler);
                 })
                 .thenCompose(GelHttpClient::ensureSuccess)
                 .thenAccept(response -> {
-                    logger.debug("Enqueueing {} packets", response.body().size());
+                    logger.trace("Enqueueing {} packets", response.body().size());
                     for(var receivable : response.body()) {
                         packetQueue.offer(receivable);
                     }
@@ -147,7 +147,7 @@ public class HttpDuplexer extends Duplexer {
     }
 
     private CompletionStage<Void> processReadPromises() {
-        logger.debug(
+        logger.trace(
                 "Processing read promises. has promises?: {}, has data?: {}",
                 !readPromises.isEmpty(), !packetQueue.isEmpty()
         );
@@ -156,20 +156,20 @@ public class HttpDuplexer extends Duplexer {
             var promise = readPromises.poll();
             var receivable = Objects.requireNonNull(packetQueue.poll()); // closed by the 'composeWith' func
 
-            logger.debug("Executing promise {} with {}", promise.hashCode(), receivable.getMessageType());
+            logger.trace("Executing promise {} with {}", promise.hashCode(), receivable.getMessageType());
 
             return composeWith(receivable, (v) -> promise.completeAsync(() -> v))
                     .thenCompose((v) -> processReadPromises());
         }
 
-        logger.debug("Completed read promise steps");
+        logger.trace("Completed read promise steps");
         return CompletableFuture.completedFuture(null);
     }
 
     private CompletionStage<Void> verifyAuthenticated() {
         return CompletableFuture
                 .runAsync(() -> {
-                    logger.debug("Verifying authentication state... is authed?: {}", isConnected());
+                    logger.trace("Verifying authentication state... is authed?: {}", isConnected());
                     if(!isConnected()) {
                         throw new CompletionException(
                                 new ConnectionFailedException("Cannot send to an unauthorized connection")
@@ -182,18 +182,18 @@ public class HttpDuplexer extends Duplexer {
         return CompletableFuture
                 .runAsync(() -> {
                     try {
-                        logger.debug("[{}]: Acquiring lock...", operation);
+                        logger.trace("[{}]: Acquiring lock...", operation);
                         if(!lock.tryAcquire(
                                 client.getConfig().getMessageTimeoutValue(),
                                 client.getConfig().getMessageTimeoutUnit())
                         ) {
-                            logger.debug("[{}]: Lock timed out", operation);
+                            logger.trace("[{}]: Lock timed out", operation);
                             throw new CompletionException(
                                     new TimeoutException("A message read process passed the configured message timeout")
                             );
                         }
 
-                        logger.debug("[{}]: Lock acquired", operation);
+                        logger.trace("[{}]: Lock acquired", operation);
                     } catch (InterruptedException v) {
                         throw new CompletionException(v);
                     }
@@ -206,14 +206,14 @@ public class HttpDuplexer extends Duplexer {
         return acquireLock("DUPLEX")
                 .thenCompose((v) -> duplex0(func, packet, packets))
                 .whenCompleteAsync((v,e) -> {
-                    logger.debug("[DUPLEX]: Releasing lock");
+                    logger.trace("[DUPLEX]: Releasing lock");
                     lock.release();
                 }, lockExecutor);
     }
 
     private CompletionStage<Void> duplex0(DuplexCallback func, @NotNull Sendable packet, @Nullable Sendable... packets) {
         var duplexPromise = new CompletableFuture<Void>();
-        return send0(packet, packets)
+        return closeAfterSend(() -> send0(packet, packets), packet, packets)
                 .thenCompose((v) -> processDuplexStep(func, duplexPromise));
     }
 

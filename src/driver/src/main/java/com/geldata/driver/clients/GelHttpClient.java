@@ -74,7 +74,7 @@ public final class GelHttpClient extends GelBinaryClient {
     private CompletionStage<String> authenticate() {
         return CompletableFuture
                 .supplyAsync(() -> {
-                    logger.debug("Creating SCRAM and initial auth message...");
+                    logger.trace("Creating SCRAM and initial auth message...");
                     var scram = new Scram();
 
                     var first = scram.buildInitialMessage(getConnectionArguments().getUsername());
@@ -96,7 +96,7 @@ public final class GelHttpClient extends GelBinaryClient {
                     return Map.entry(scram, request);
                 })
                 .thenCompose(entry -> {
-                    logger.debug("Executing initial auth request");
+                    logger.trace("Executing initial auth request");
 
                     return httpClient.sendAsync(entry.getValue(), HttpResponse.BodyHandlers.ofByteArray())
                             .thenApply(response -> Map.entry(entry.getKey(), response));
@@ -104,7 +104,7 @@ public final class GelHttpClient extends GelBinaryClient {
                 .thenCompose(entry -> {
                     var authenticate = entry.getValue().headers().firstValue("www-authenticate");
 
-                    logger.debug(
+                    logger.trace(
                             "Verifying response authenticate, is match?: {}",
                             authenticate.isPresent() && authenticate.get().startsWith(HTTP_TOKEN_AUTH_METHOD)
                     );
@@ -122,13 +122,13 @@ public final class GelHttpClient extends GelBinaryClient {
                     Scram.SASLFinalMessage finalMsg;
 
                     try {
-                        logger.debug("Building final message...");
+                        logger.trace("Building final message...");
                         finalMsg = entry.getKey().buildFinalMessage(
                                 new String(Base64.getDecoder().decode(keys.get("data")), StandardCharsets.UTF_8),
                                 getConnectionArguments().getPassword()
                         );
                     } catch (ScramException e) {
-                        logger.debug("Failed to build final message", e);
+                        logger.trace("Failed to build final message", e);
                         return CompletableFuture.failedFuture(e);
                     }
 
@@ -146,7 +146,7 @@ public final class GelHttpClient extends GelBinaryClient {
                             .GET()
                             .build();
 
-                    logger.debug("Sending final auth message...");
+                    logger.trace("Sending final auth message...");
 
                     return httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString());
                 })
@@ -155,7 +155,7 @@ public final class GelHttpClient extends GelBinaryClient {
     }
 
     public static <T> CompletionStage<HttpResponse<T>> ensureSuccess(HttpResponse<T> response) {
-        logger.debug("Verifying success for code {}", response.statusCode());
+        logger.trace("Verifying success for code {}", response.statusCode());
         if(response.statusCode() / 100 != 2) {
             return CompletableFuture.failedFuture(
                     new ConnectionFailedException(

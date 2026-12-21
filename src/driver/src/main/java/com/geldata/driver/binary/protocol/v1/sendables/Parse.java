@@ -25,6 +25,7 @@ public class Parse extends Sendable {
     private final long implicitLimit;
     private final UUID stateTypeDescriptorId;
     private final ByteBuf stateData;
+    private boolean isClosed;
 
     public Parse(
             EnumSet<Capabilities> capabilities,
@@ -44,7 +45,7 @@ public class Parse extends Sendable {
         this.query = query;
         this.implicitLimit = implicitLimit;
         this.stateTypeDescriptorId = stateTypeDescriptorId;
-        this.stateData = stateData;
+        this.stateData = stateData == null ? null : stateData.retain();
     }
 
     @Override
@@ -79,5 +80,18 @@ public class Parse extends Sendable {
 
         writer.write(stateTypeDescriptorId);
         writer.writeArray(stateData);
+    }
+
+    @Override
+    public void close() {
+        if (isClosed) {
+            return;
+        }
+
+        isClosed = true;
+
+        if (stateData != null) {
+            stateData.release();
+        }
     }
 }

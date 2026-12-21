@@ -96,7 +96,7 @@ public abstract class GelBinaryClient extends BaseGelClient {
     public final CompletionStage<ExecuteResult> executeQuery(
             @NotNull QueryParameters args
     ) {
-        logger.debug("Execute request: is connected? {}", getDuplexer().isConnected());
+        logger.trace("Execute request: is connected? {}", getDuplexer().isConnected());
 
         if(!getDuplexer().isConnected()) {
             // TODO: check for recursion
@@ -109,9 +109,9 @@ public abstract class GelBinaryClient extends BaseGelClient {
 
         return CompletableFuture.runAsync(() -> {
                     try {
-                        logger.debug("acquiring query semaphore...");
+                        logger.trace("acquiring query semaphore...");
                         this.querySemaphore.acquire();
-                        logger.debug("query semaphore acquired");
+                        logger.trace("query semaphore acquired");
                     } catch (InterruptedException e) {
                         throw new RuntimeException(e);
                     }
@@ -130,7 +130,7 @@ public abstract class GelBinaryClient extends BaseGelClient {
                         .parseQuery(args)
                         .thenCompose(parseResult -> protocolProvider.executeQuery(args, parseResult)),
                 e -> {
-                    logger.debug("got exception in execute step", e);
+                    logger.trace("got exception in execute step", e);
 
                     if(e instanceof GelErrorException && !((GelException)e).shouldReconnect && !((GelException)e).shouldRetry) {
                         return CompletableFuture.failedFuture(e);
@@ -152,14 +152,14 @@ public abstract class GelBinaryClient extends BaseGelClient {
 
                         if(edbException.shouldRetry) {
                             state.attempts++;
-                            logger.debug("Retrying with attempts now at {}", state.attempts);
+                            logger.trace("Retrying with attempts now at {}", state.attempts);
 
                             return executeQuery0(args, state);
                         }
 
                         if(edbException.shouldReconnect) {
                             state.attempts++;
-                            logger.debug("Reconnecting and retrying with attempts now at {}", state.attempts);
+                            logger.trace("Reconnecting and retrying with attempts now at {}", state.attempts);
 
                             return this.reconnect()
                                     .thenCompose(y -> executeQuery0(args, state));
@@ -416,11 +416,11 @@ public abstract class GelBinaryClient extends BaseGelClient {
         var newProvider = ProtocolProvider.PROVIDERS.get(ProtocolVersion.of(major, minor));
         if(newProvider != null) {
             this.protocolProvider = newProvider.apply(this);
-            logger.debug("Protocol provider found, using {}", this.protocolProvider);
+            logger.trace("Protocol provider found, using {}", this.protocolProvider);
             ProtocolProvider.updateProviderFor(this, this.protocolProvider);
             return true;
         }
-        logger.debug("No provider found for {}.{}", major, minor);
+        logger.trace("No provider found for {}.{}", major, minor);
         return false;
     }
 
@@ -437,12 +437,12 @@ public abstract class GelBinaryClient extends BaseGelClient {
         return CompletableFuture
                 .runAsync(() -> {
                     try {
-                        logger.debug("Acquiring connection lock...");
+                        logger.trace("Acquiring connection lock...");
                         if(!this.connectionSemaphore.tryAcquire(
                             getConnectionArguments().getWaitUntilAvailable().value,
                             getConnectionArguments().getWaitUntilAvailable().unit
                         )) {
-                            logger.debug("Failed to acquire connection lock after timeout");
+                            logger.trace("Failed to acquire connection lock after timeout");
                             throw new CompletionException(new ConnectionFailedException("Connection failed to be established because of a already existing attempt"));
                         }
                     } catch (InterruptedException e) {
@@ -450,7 +450,7 @@ public abstract class GelBinaryClient extends BaseGelClient {
                     }
                 })
                 .thenCompose((v) -> this.connectInternal())
-                .thenRunAsync(this::doClientHandshake)
+                .thenCompose((v) -> this.doClientHandshake())
                 .thenCompose((v) -> this.readyPromise)
                 .thenAccept(v -> this.connectionAttempts = 0)
                 .whenComplete((v,e) -> this.connectionSemaphore.release());
@@ -462,10 +462,10 @@ public abstract class GelBinaryClient extends BaseGelClient {
                         .readNext()
                         .thenCompose(protocolProvider::processMessage)
                         .thenCompose(v -> {
-                            logger.debug("Protocol phase: {}", protocolProvider.getPhase());
+                            logger.trace("Protocol phase: {}", protocolProvider.getPhase());
 
                             if(protocolProvider.getPhase() != ProtocolPhase.COMMAND) {
-                                logger.debug("Rerunning handshake, phase: {}", protocolProvider.getPhase());
+                                logger.trace("Rerunning handshake, phase: {}", protocolProvider.getPhase());
                                 return doClientHandshake();
                             }
 
@@ -506,13 +506,13 @@ public abstract class GelBinaryClient extends BaseGelClient {
     }
 
     private CompletionStage<Void> connectInternal() {
-        logger.debug("Beginning to run connection logic");
+        logger.trace("Beginning to run connection logic");
         if(getDuplexer().isConnected()) {
-            logger.debug("Already connected, ignoring connection attempt");
+            logger.trace("Already connected, ignoring connection attempt");
             return CompletableFuture.completedFuture(null);
         }
 
-        logger.debug("Resetting ready state");
+        logger.trace("Resetting ready state");
         getDuplexer().reset();
         this.readyPromise = new CompletableFuture<>();
 
@@ -524,7 +524,7 @@ public abstract class GelBinaryClient extends BaseGelClient {
     private CompletionStage<Void> retryableConnect() {
         try {
             return exceptionallyCompose(this.openConnection(), err -> {
-                logger.debug("Connection attempt failed", err);
+                logger.trace("Connection attempt failed", err);
                 if(err instanceof GelException && ((GelException)err).shouldReconnect) {
                     if(getConfig().getConnectionRetryMode() == ConnectionRetryMode.NEVER_RETRY) {
                         return CompletableFuture.failedFuture(new ConnectionFailedException(err));
@@ -548,7 +548,7 @@ public abstract class GelBinaryClient extends BaseGelClient {
             });
         }
         catch (Exception x) {
-            logger.debug("Connection failed", x);
+            logger.trace("Connection failed", x);
             return CompletableFuture.failedFuture(x);
         }
     }

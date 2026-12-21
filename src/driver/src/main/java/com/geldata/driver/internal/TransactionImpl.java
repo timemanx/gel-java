@@ -40,20 +40,48 @@ public final class TransactionImpl implements Transaction {
 
     public <T> CompletionStage<T> run(@NotNull Function<com.geldata.driver.Transaction, CompletionStage<T>> func) {
         return start()
-                .thenCompose((v) -> func.apply(this)
-                        .thenApply((u) -> (CompletionStage<T>) CompletableFuture.completedFuture(u))
-                        .exceptionally((e) -> {
-                            logger.warn("Exception in transaction query", e);
-                            return rollback().thenApply(t -> null);
-                        }))
-                .thenCompose(v -> v)
-                .thenCompose(v -> commit().thenApply(u -> v).handle((u, e) ->  {
-                    if(e != null) {
-                        logger.error("Exception in transaction commit", e);
-                    }
+                .thenCompose((v) -> queryWithRollback(func))
+                .thenCompose(this::commitAndReturn);
+    }
 
-                    return u;
-                }));
+    private <T> CompletionStage<T> queryWithRollback(@NotNull Function<com.geldata.driver.Transaction, CompletionStage<T>> func) {
+        var queryResult = new CompletableFuture<T>();
+
+        final CompletionStage<T> queryStage;
+        try {
+            queryStage = func.apply(this);
+        } catch (Throwable error) {
+            rollbackAndPropagate(queryResult, error);
+            return queryResult;
+        }
+
+        queryStage.whenComplete((result, error) -> {
+            if (error == null) {
+                queryResult.complete(result);
+                return;
+            }
+
+            rollbackAndPropagate(queryResult, error);
+        });
+
+        return queryResult;
+    }
+
+    private <T> CompletionStage<T> commitAndReturn(T result) {
+        var commitResult = new CompletableFuture<T>();
+
+        commit().whenComplete((ignored, error) -> {
+            if (error == null) {
+                commitResult.complete(result);
+                return;
+            }
+
+            var commitError = unwrapCompletionException(error);
+            logger.error("Exception in transaction commit", commitError);
+            commitResult.completeExceptionally(commitError);
+        });
+
+        return commitResult;
     }
 
     private CompletionStage<Void> start() {
@@ -66,6 +94,24 @@ public final class TransactionImpl implements Transaction {
 
     private CompletionStage<Void> rollback() {
         return this.client.rollback();
+    }
+
+    private static Throwable unwrapCompletionException(Throwable error) {
+        return error instanceof CompletionException && error.getCause() != null
+                ? error.getCause()
+                : error;
+    }
+
+    private <T> void rollbackAndPropagate(CompletableFuture<T> result, Throwable error) {
+        var queryError = unwrapCompletionException(error);
+        logger.warn("Exception in transaction query", queryError);
+        rollback().whenComplete((ignored, rollbackError) -> {
+            if (rollbackError != null) {
+                queryError.addSuppressed(unwrapCompletionException(rollbackError));
+            }
+
+            result.completeExceptionally(queryError);
+        });
     }
 
 
@@ -82,8 +128,9 @@ public final class TransactionImpl implements Transaction {
                         delegate.run(cls, query, args, capabilities)
                                 .thenApply(t -> (CompletionStage<U>)CompletableFuture.completedFuture(t))
                                 .exceptionally(e -> {
-                                    if(e instanceof GelException) {
-                                        if(((GelException) e).shouldRetry) {
+                                    var queryError = unwrapCompletionException(e);
+                                    if(queryError instanceof GelException) {
+                                        if(((GelException) queryError).shouldRetry) {
 
                                             if(attempts.getAndIncrement() <= settings.getRetryAttempts()) {
                                                 return executeTransactionStep(cls, query, args, capabilities, attempts, delegate);
@@ -91,7 +138,12 @@ public final class TransactionImpl implements Transaction {
                                         }
                                     }
 
-                                    return CompletableFuture.failedFuture(new TransactionException("Transaction failed after" + settings.getRetryAttempts() + "attempt(s)", e));
+                                    return CompletableFuture.failedFuture(
+                                            new TransactionException(
+                                                    "Transaction failed after " + settings.getRetryAttempts() + " attempt(s)",
+                                                    queryError
+                                            )
+                                    );
                                 })
                 ).thenCompose(v -> v)
                 .whenComplete((result, error) -> {
